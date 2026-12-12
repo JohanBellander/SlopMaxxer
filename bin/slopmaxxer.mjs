@@ -147,7 +147,11 @@ async function autostart() {
   }
   const cfg = agentConfig();
   if (sub === 'off') {
-    const { removed } = disable(cfg);
+    const { removed, stillRunning, error } = await disable(cfg);
+    if (stillRunning) {
+      console.error(`Autostart is removed and will not start at login, but launchd did not stop the running SlopMaxxer: ${error}\nStop it with: launchctl bootout gui/${process.getuid()}/${cfg.label}`);
+      process.exit(1);
+    }
     return console.log(removed ? 'Autostart is off. SlopMaxxer stopped and will not start at login.' : 'Autostart was already off.');
   }
   if (sub === 'on') {

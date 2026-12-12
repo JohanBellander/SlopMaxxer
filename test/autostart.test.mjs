@@ -96,8 +96,8 @@ test('re-running on replaces its own job: waits for bootout, retries a failed bo
   const home = tmpHome();
   const fake = fakeLaunchctl({ loaded: true, staysLoaded: 3, fail: { bootstrap: 1 } });
   const cfg = agentConfig({ env: {}, home });
-  // its own running job holds the port, which must not block a re-run
-  assert.deepEqual(await enable(cfg, deps(fake, { portInUse: async () => true })), { started: true });
+  // its own running job holds the port until it is gone, which must not block a re-run
+  assert.deepEqual(await enable(cfg, deps(fake, { portInUse: async () => fake.st.loaded })), { started: true });
   const verbs = fake.calls.map((c) => c.split(' ')[0]);
   assert.ok(verbs.indexOf('bootout') < verbs.lastIndexOf('print'), 'polls until the old job is gone');
   assert.equal(verbs.filter((v) => v === 'bootstrap').length, 2);
@@ -119,10 +119,10 @@ test('off stops the job and removes the plist, and is fine when nothing is there
   const cfg = agentConfig({ env: {}, home });
   const fake = fakeLaunchctl();
   await enable(cfg, deps(fake));
-  assert.deepEqual(disable(cfg, deps(fake)), { removed: true });
+  assert.deepEqual(await disable(cfg, deps(fake)), { removed: true });
   assert.equal(fs.existsSync(cfg.plistPath), false);
   assert.ok(fake.calls.includes(`bootout ${SERVICE}`));
-  assert.deepEqual(disable(cfg, deps(fakeLaunchctl())), { removed: false });
+  assert.deepEqual(await disable(cfg, deps(fakeLaunchctl())), { removed: false });
 });
 
 test('status reports running state and saved paths that have gone missing', async () => {
@@ -146,4 +146,22 @@ test('CLI lists autostart and rejects unknown actions', () => {
     assert.equal(r.status, 1, JSON.stringify(args));
     assert.match(r.stderr, /slopmaxxer --help/);
   }
+});
+
+test('on does not start a second server when its old job had exited and something else holds the port', async () => {
+  const home = tmpHome();
+  const fake = fakeLaunchctl({ loaded: true });
+  const cfg = agentConfig({ env: {}, home });
+  assert.deepEqual(await enable(cfg, deps(fake, { portInUse: async () => true })), { started: false, reason: 'busy' });
+  assert.ok(!fake.calls.some((c) => c.startsWith('bootstrap')));
+});
+
+test('off reports a job that is still running after a failed bootout', async () => {
+  const home = tmpHome();
+  const cfg = agentConfig({ env: {}, home });
+  await enable(cfg, deps(fakeLaunchctl()));
+  const fake = fakeLaunchctl({ loaded: true, fail: { bootout: 9 } });
+  const r = await disable(cfg, deps(fake));
+  assert.equal(r.stillRunning, true);
+  assert.equal(fs.existsSync(cfg.plistPath), false, 'still removed so it does not come back at login');
 });

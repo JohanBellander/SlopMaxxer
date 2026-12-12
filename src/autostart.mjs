@@ -117,12 +117,9 @@ export async function enable(cfg, deps = {}) {
   d.fs.writeFileSync(cfg.plistPath, plist(cfg), { mode: 0o644 });
   // No GUI login session (e.g. SSH only): nothing to start into; launchd loads the plist at the next login.
   try { d.run(['print', d.target]); } catch { return { started: false, reason: 'nogui' }; }
-  if (!wasLoaded && await d.portInUse(DEFAULT_PORT)) return { started: false, reason: 'busy' };
-  if (wasLoaded) {
-    try { d.run(['bootout', service]); } catch { /* already going away; the wait below decides */ }
-    // bootout returns before the job is gone; bootstrapping too early fails.
-    for (let i = 0; i < 50 && loadedInfo(d.run, service); i++) await d.sleep(100);
-  }
+  if (wasLoaded) await unload(d, service);
+  // Checked after our old job is gone, so whatever still holds the port is another SlopMaxxer (or something else).
+  if (await d.portInUse(DEFAULT_PORT)) return { started: false, reason: 'busy' };
   let error;
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
@@ -136,15 +133,29 @@ export async function enable(cfg, deps = {}) {
   return { started: false, reason: 'bootstrap', error: String(error?.stderr || error?.message || error).trim() };
 }
 
-/** Stop the agent and delete its plist. Returns whether anything was installed. */
-export function disable(cfg, deps = {}) {
+// bootout returns before the job is gone (and bootstrapping too early fails), so wait until print no longer finds it.
+async function unload(d, service) {
+  let error;
+  try { d.run(['bootout', service]); } catch (e) { error = e; }
+  for (let i = 0; i < 50; i++) {
+    if (!loadedInfo(d.run, service)) return null;
+    await d.sleep(100);
+  }
+  return String(error?.stderr || error?.message || 'still loaded').trim();
+}
+
+/**
+ * Delete the plist (so it never starts at login again) and stop the agent.
+ * Returns { removed, stillRunning?, error? }; stillRunning means launchd would not unload it.
+ */
+export async function disable(cfg, deps = {}) {
   const d = defaults(deps);
   const service = `${d.target}/${cfg.label}`;
-  const loaded = !!loadedInfo(d.run, service);
-  if (loaded) { try { d.run(['bootout', service]); } catch { /* gone already */ } }
   const existed = d.fs.existsSync(cfg.plistPath);
   if (existed) d.fs.rmSync(cfg.plistPath, { force: true });
-  return { removed: existed || loaded };
+  const loaded = !!loadedInfo(d.run, service);
+  const error = loaded ? await unload(d, service) : null;
+  return error ? { removed: existed || loaded, stillRunning: true, error } : { removed: existed || loaded };
 }
 
 /** What is installed and running. `broken` lists saved paths that no longer exist. */
