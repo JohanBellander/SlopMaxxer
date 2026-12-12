@@ -2,6 +2,7 @@
 // slopmaxxer            → start the local dashboard and open it
 // slopmaxxer status     → one-shot terminal overview
 // slopmaxxer accounts   → list discovered installs
+// slopmaxxer autostart  → macOS: start the dashboard at login (on|off|status)
 import { spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { collect } from '../src/collect.mjs';
@@ -12,6 +13,7 @@ import { shiftedMock } from '../src/mock.mjs';
 import { startServer } from '../src/server.mjs';
 import { startTray } from '../src/tray.mjs';
 import { log, logFile } from '../src/log.mjs';
+import { agentConfig, enable, disable, status as autostartStatus } from '../src/autostart.mjs';
 
 const args = process.argv.slice(2);
 const usage = `Usage: slopmaxxer [command] [options]
@@ -20,6 +22,7 @@ Commands:
   serve       Open the local dashboard (default)
   status      Print a one-shot terminal summary
   accounts    List discovered Claude Code, Codex and Muse logins
+  autostart   macOS: start the dashboard at login: on, off or status (default)
 
 Options:
   --demo            Show sample accounts (serve or status)
@@ -35,6 +38,7 @@ Examples:
   npx slopmaxxer
   npx slopmaxxer --demo
   npx slopmaxxer status --json
+  slopmaxxer autostart on      (after npm install -g slopmaxxer)
 
 Log in with Claude Code, Codex or Muse first; existing logins are found automatically.
 Keep the terminal open while using the dashboard. Press Ctrl+C to stop.`;
@@ -52,8 +56,10 @@ function fail(message) {
 }
 let [cmd = 'serve', ...rest] = args;
 if (cmd.startsWith('-')) [cmd, rest] = ['serve', args];
-const allowed = { serve: ['--demo', '--no-open', '--no-tray', '--port'], status: ['--json', '--demo', '--provider'], accounts: [] };
+const allowed = { serve: ['--demo', '--no-open', '--no-tray', '--port'], status: ['--json', '--demo', '--provider'], accounts: [], autostart: [] };
 if (!Object.hasOwn(allowed, cmd)) fail(`Unknown command: ${cmd}`);
+const sub = cmd === 'autostart' ? (rest.shift() || 'status') : null;
+if (sub && !['on', 'off', 'status'].includes(sub)) fail(`Unknown autostart action: ${sub}. Use on, off or status.`);
 for (let i = 0; i < rest.length; i++) {
   if (!allowed[cmd].includes(rest[i])) fail(`Unknown option for ${cmd}: ${rest[i]}`);
   if (rest[i] === '--provider') {
@@ -134,6 +140,48 @@ async function status() {
   if (!vm.accounts.length) console.log('\nLog in with Claude Code, Codex or Muse first.');
 }
 
+async function autostart() {
+  if (process.platform !== 'darwin') {
+    console.error('slopmaxxer: autostart is macOS-only for now.');
+    process.exit(1);
+  }
+  const cfg = agentConfig();
+  if (sub === 'off') {
+    const { removed, stillRunning, error } = await disable(cfg);
+    if (stillRunning) {
+      console.error(`Autostart is removed and will not start at login, but launchd did not stop the running SlopMaxxer: ${error}\nStop it with: launchctl bootout gui/${process.getuid()}/${cfg.label}`);
+      process.exit(1);
+    }
+    return console.log(removed ? 'Autostart is off. SlopMaxxer stopped and will not start at login.' : 'Autostart was already off.');
+  }
+  if (sub === 'on') {
+    const r = await enable(cfg);
+    if (r.reason === 'npx') fail('autostart needs an installed copy; npx keeps SlopMaxxer in a temporary cache.\nInstall it once, then turn autostart on:\n  npm install -g slopmaxxer\n  slopmaxxer autostart on');
+    if (r.started) {
+      console.log(`Autostart is on. SlopMaxxer runs now and at every login: http://127.0.0.1:4747 (or a free port if that one is taken).\nIt uses ${cfg.args[0]}; run \`slopmaxxer autostart on\` again after upgrading Node or SlopMaxxer.\nOutput: ${cfg.logPath}\nTurn it off: slopmaxxer autostart off`);
+      return;
+    }
+    const why = r.reason === 'busy' ? 'Port 4747 is already in use, probably by a SlopMaxxer you started yourself. Stop it and run `slopmaxxer autostart on` again to start it now.'
+      : r.reason === 'exited' ? `SlopMaxxer started but quit right away (${r.error}). See ${cfg.logPath}.`
+      : r.reason === 'nogui' ? 'There is no desktop login session here (SSH?). Run `slopmaxxer autostart on` again from a desktop session to start it now.'
+      : `launchd could not start it now: ${r.error}\nRun \`slopmaxxer autostart on\` again, or check \`slopmaxxer autostart status\`.`;
+    console.error(`Autostart is saved and starts SlopMaxxer at your next login, but it is not running now.\n${why}`);
+    process.exit(1);
+  }
+  const s = autostartStatus(cfg);
+  if (!s.installed) {
+    console.log(s.loaded ? `Autostart plist is missing but launchd still runs it. Run \`slopmaxxer autostart off\`.` : 'Autostart is off. Turn it on: slopmaxxer autostart on');
+    return;
+  }
+  console.log(`Autostart is on: ${s.plistPath}`);
+  console.log(s.loaded ? `  ${s.loaded.pid ? `running, pid ${s.loaded.pid}` : `not running (${s.loaded.state || 'unknown'})`}${s.loaded.lastExit ? `, last exit code ${s.loaded.lastExit}` : ''}` : '  not loaded now; starts at next login');
+  console.log(`  output: ${s.logPath}`);
+  if (s.broken.length) {
+    console.error(`  missing: ${s.broken.join(', ')}. It cannot start. Run \`slopmaxxer autostart on\` again.`);
+    process.exit(1);
+  }
+}
+
 function openBrowser(url) {
   const [bin, args] = process.platform === 'win32' ? ['cmd', ['/c', 'start', '', url]]
     : process.platform === 'darwin' ? ['open', [url]] : ['xdg-open', [url]];
@@ -148,6 +196,9 @@ function openBrowser(url) {
 switch (cmd) {
   case 'status':
     await status();
+    break;
+  case 'autostart':
+    await autostart();
     break;
   case 'accounts':
     for (const i of discoverInstalls()) console.log(`${i.provider.padEnd(7)} ${i.dir}`);

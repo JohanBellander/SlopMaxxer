@@ -15,9 +15,10 @@ for the user-facing feature list and guidance rules.
 
 ## Layout
 ```
-bin/slopmaxxer.mjs      CLI: serve (default) · status [--json] · accounts; flags --port --no-open --no-tray --demo
+bin/slopmaxxer.mjs      CLI: serve (default) · status [--json] · accounts · autostart on|off|status (macOS); flags --port --no-open --no-tray --demo
 src/tray.mjs + tray/    tray companions, zero deps, read /api/slop and die with the server: Windows tray (PowerShell/WinForms),
                         macOS menu bar (JXA via osascript; `osascript -l JavaScript src/tray/slopmaxxer-menubar.js <api> <dashboard> --render <png>` draws its popup)
+src/autostart.mjs       macOS: per-user LaunchAgent that runs `serve --no-open` at login (launchctl, no privileges)
 src/keychain.mjs        macOS: Claude Code logins live in the Keychain, read with `security find-generic-password` only
 src/discover.mjs        finds installs (~/.claude*, ~/.codex*, ~/.config/muse, CLAUDE_CONFIG_DIR, CODEX_HOME, XDG_CONFIG_HOME, ~/.slopmaxxer/config.json)
 src/providers/          claude.mjs · codex.mjs — live limit reads via the CLIs' own (undocumented) usage endpoints; muse.mjs — via `muse usage --json` (token stays in the Muse CLI)
@@ -81,7 +82,7 @@ To see what happened: `node -e` over the file, e.g. filter `lvl` of `warn`/`erro
 
 ## Review
 Process: global skill `pr-crosscheck`. Tier triggers beyond the defaults:
-- T2: `src/providers/`, `src/discover.mjs`, `src/keychain.mjs` (they read credentials and send tokens), `src/server.mjs` (bind address),
+- T2: `src/providers/`, `src/discover.mjs`, `src/keychain.mjs` (they read credentials and send tokens), `src/server.mjs` (bind address), `src/autostart.mjs` (starts SlopMaxxer at login),
   `public/guidance.js` (routing decisions), `package.json` `files`/`bin` (what ships to npm).
 Failure looks like: a write to a credential file or a refreshed token, a token sent anywhere but Anthropic/OpenAI,
 the server reachable beyond 127.0.0.1, a dependency added, or a dashboard that says "go" for an account that is out.

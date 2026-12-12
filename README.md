@@ -109,6 +109,7 @@ No setup. No accounts to add. No API keys. It just reads what's already there.
 | `npx slopmaxxer@latest status --provider claude` | recommendations for a specific provider |
 | `npx slopmaxxer@latest status --demo` | terminal demo without reading credentials |
 | `npx slopmaxxer@latest accounts` | list discovered logins |
+| `slopmaxxer autostart on` / `off` / `status` | macOS: start the dashboard at every login ([details](#on-macos)) |
 | `npx slopmaxxer@latest --help` | show help |
 | `npx slopmaxxer@latest --version` | print the version |
 
@@ -128,7 +129,24 @@ To install once, use `npm install -g slopmaxxer`, then run `slopmaxxer`.
 - **Menu bar.** The verdict (▲ Speed up., ▼ Slow down., …) sits in the menu bar, top-right. Click it for
   every account's allowances and reset times, a refresh button and the dashboard link. It refreshes when
   you open it and every 5 minutes while the screen is on and unlocked, and it quits with SlopMaxxer.
-  It is a built-in macOS script (JavaScript for Automation): no app to install, no login item.
+  It is a built-in macOS script (JavaScript for Automation): no app to install.
+- **Start at login.** SlopMaxxer stops when its terminal closes or the Mac restarts. To keep it running, install
+  it once and turn autostart on:
+
+  ```sh
+  npm install -g slopmaxxer
+  slopmaxxer autostart on
+  ```
+
+  This saves a LaunchAgent (`~/Library/LaunchAgents/com.github.johanbellander.slopmaxxer.plist`), a
+  per-user file that tells macOS to run `slopmaxxer serve --no-open` at login. It starts now too, with the
+  menu bar item, on http://127.0.0.1:4747 (or a free port if that one is taken). If something already
+  holds port 4747 (say, a SlopMaxxer you started yourself), it waits for the next login instead of running a
+  second copy; a copy you started on another port isn't detected.
+  It remembers the Node and SlopMaxxer paths and your `PATH`, so run `slopmaxxer autostart on` again after
+  upgrading either. `slopmaxxer autostart status` shows whether it runs; output goes to
+  `~/.slopmaxxer/logs/launchd.log`. `slopmaxxer autostart off` stops it and removes the file. Without the
+  command: `launchctl bootout gui/$(id -u)/com.github.johanbellander.slopmaxxer` and delete the plist.
 - **Claude logins come from the Keychain.** On macOS, Claude Code stores its login in the login Keychain
   (`Claude Code-credentials`), not in `~/.claude/.credentials.json`. SlopMaxxer reads it with Apple's
   `security` tool and never changes it. Claude Code saves the item with that same tool, so macOS
