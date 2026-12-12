@@ -72,7 +72,7 @@ test('on from a fresh home creates the log folder before bootstrapping and start
   assert.deepEqual(await enable(cfg, deps(fake)), { started: true });
   assert.ok(fs.existsSync(path.dirname(cfg.logPath)), 'launchd needs the log folder to exist');
   assert.deepEqual(plistArgs(fs.readFileSync(cfg.plistPath, 'utf8')), cfg.args);
-  assert.deepEqual(fake.calls, [`print ${SERVICE}`, 'print gui/501', `bootstrap gui/501 ${cfg.plistPath}`]);
+  assert.deepEqual(fake.calls, [`print ${SERVICE}`, 'print gui/501', `bootstrap gui/501 ${cfg.plistPath}`, `print ${SERVICE}`]);
 });
 
 test('on saves but does not start a second server while the port is taken', async () => {
@@ -101,6 +101,14 @@ test('re-running on replaces its own job: waits for bootout, retries a failed bo
   const verbs = fake.calls.map((c) => c.split(' ')[0]);
   assert.ok(verbs.indexOf('bootout') < verbs.lastIndexOf('print'), 'polls until the old job is gone');
   assert.equal(verbs.filter((v) => v === 'bootstrap').length, 2);
+});
+
+test('on reports a server that quits right after launchd starts it', async () => {
+  const home = tmpHome();
+  const fake = fakeLaunchctl();
+  const run = (args) => (args[0] === 'print' && args[1] !== 'gui/501' && fake.st.loaded ? 'state = not running\n\tlast exit code = 1\n' : fake.run(args));
+  const cfg = agentConfig({ env: {}, home });
+  assert.deepEqual(await enable(cfg, deps({ run })), { started: false, reason: 'exited', error: 'it exited with code 1' });
 });
 
 test('on reports a bootstrap that keeps failing, leaving the plist for the next login', async () => {

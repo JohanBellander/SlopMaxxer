@@ -104,6 +104,7 @@ function loadedInfo(run, service) {
  * - reason 'npx': refused, the npx cache is temporary;
  * - reason 'nogui': saved, but there is no GUI login session to start it in now;
  * - reason 'busy': saved, but another SlopMaxxer (or something) already holds the port, so it starts at next login;
+ * - reason 'exited': saved and started, but the server quit right away;
  * - reason 'bootstrap': saved, but launchd would not start it now (it still starts at next login).
  */
 export async function enable(cfg, deps = {}) {
@@ -124,13 +125,24 @@ export async function enable(cfg, deps = {}) {
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
       d.run(['bootstrap', d.target, cfg.plistPath]);
-      return { started: true };
+      return await started(d, service);
     } catch (e) {
       error = e;
       await d.sleep(500);
     }
   }
   return { started: false, reason: 'bootstrap', error: String(error?.stderr || error?.message || error).trim() };
+}
+
+// bootstrap succeeding only means launchd took the job; give the server a moment and catch an immediate exit.
+async function started(d, service) {
+  let info;
+  for (let i = 0; i < 10; i++) {
+    info = loadedInfo(d.run, service);
+    if (info?.pid) return { started: true };
+    await d.sleep(150);
+  }
+  return info?.lastExit ? { started: false, reason: 'exited', error: `it exited with code ${info.lastExit}` } : { started: true };
 }
 
 // bootout returns before the job is gone (and bootstrapping too early fails), so wait until print no longer finds it.

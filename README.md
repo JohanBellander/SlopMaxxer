@@ -140,8 +140,9 @@ To install once, use `npm install -g slopmaxxer`, then run `slopmaxxer`.
 
   This saves a LaunchAgent (`~/Library/LaunchAgents/com.github.johanbellander.slopmaxxer.plist`), a
   per-user file that tells macOS to run `slopmaxxer serve --no-open` at login. It starts now too, with the
-  menu bar item, on http://127.0.0.1:4747 (or a free port if that one is taken). If you already started
-  SlopMaxxer yourself, it waits for the next login instead of running a second copy.
+  menu bar item, on http://127.0.0.1:4747 (or a free port if that one is taken). If something already
+  holds port 4747 (say, a SlopMaxxer you started yourself), it waits for the next login instead of running a
+  second copy; a copy you started on another port isn't detected.
   It remembers the Node and SlopMaxxer paths and your `PATH`, so run `slopmaxxer autostart on` again after
   upgrading either. `slopmaxxer autostart status` shows whether it runs; output goes to
   `~/.slopmaxxer/logs/launchd.log`. `slopmaxxer autostart off` stops it and removes the file. Without the

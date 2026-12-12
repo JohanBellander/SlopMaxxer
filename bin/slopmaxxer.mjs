@@ -162,6 +162,7 @@ async function autostart() {
       return;
     }
     const why = r.reason === 'busy' ? 'Port 4747 is already in use, probably by a SlopMaxxer you started yourself. Stop it and run `slopmaxxer autostart on` again to start it now.'
+      : r.reason === 'exited' ? `SlopMaxxer started but quit right away (${r.error}). See ${cfg.logPath}.`
       : r.reason === 'nogui' ? 'There is no desktop login session here (SSH?). Run `slopmaxxer autostart on` again from a desktop session to start it now.'
       : `launchd could not start it now: ${r.error}\nRun \`slopmaxxer autostart on\` again, or check \`slopmaxxer autostart status\`.`;
     console.error(`Autostart is saved and starts SlopMaxxer at your next login, but it is not running now.\n${why}`);
